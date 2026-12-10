@@ -1,26 +1,52 @@
 package com.mycompany.aplikasiklinik.controller;
 
-import com.mycompany.aplikasiklinik.model.dao.*;
-import com.mycompany.aplikasiklinik.model.entity.*;
+import com.mycompany.aplikasiklinik.model.dao.AppointmentDAO;
+import com.mycompany.aplikasiklinik.model.dao.AppointmentServiceDAO;
+import com.mycompany.aplikasiklinik.model.dao.BillDAO;
+import com.mycompany.aplikasiklinik.model.dao.MedicalRecordDAO;
+import com.mycompany.aplikasiklinik.model.dao.MedicationDAO;
+import com.mycompany.aplikasiklinik.model.dao.PatientDAO;
+import com.mycompany.aplikasiklinik.model.dao.PrescriptionItemDAO;
+import com.mycompany.aplikasiklinik.model.dao.ServiceFeeDAO;
+import com.mycompany.aplikasiklinik.model.dao.UserDAO;
+import com.mycompany.aplikasiklinik.model.db.DataAccessException;
+import com.mycompany.aplikasiklinik.model.db.DatabaseConnection;
+import com.mycompany.aplikasiklinik.model.entity.Appointment;
+import com.mycompany.aplikasiklinik.model.entity.AppointmentService;
+import com.mycompany.aplikasiklinik.model.entity.Bill;
+import com.mycompany.aplikasiklinik.model.entity.MedicalRecord;
+import com.mycompany.aplikasiklinik.model.entity.Medication;
+import com.mycompany.aplikasiklinik.model.entity.Patient;
+import com.mycompany.aplikasiklinik.model.entity.PrescriptionItem;
+import com.mycompany.aplikasiklinik.model.entity.ServiceFee;
+import com.mycompany.aplikasiklinik.model.entity.User;
 import com.mycompany.aplikasiklinik.util.SessionManager;
 import com.mycompany.aplikasiklinik.view.DoctorPanel;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import javax.swing.*;
+import java.util.concurrent.ExecutionException;
+import javax.swing.DefaultComboBoxModel;
+import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JTextField;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+import javax.swing.Timer;
 import javax.swing.event.ListSelectionEvent;
 import javax.swing.table.DefaultTableModel;
 
 /**
  * Controller untuk menangani aktivitas Dokter.
- * Termasuk: Melihat antrian, memeriksa pasien, meresepkan obat, input diagnosa,
- * dan menyimpan rekam medis.
  */
 public class DoctorController {
 
     private final DoctorPanel doctorPanel;
-    
-    // DAOs
+
     private final AppointmentDAO appointmentDAO;
     private final MedicalRecordDAO medicalRecordDAO;
     private final BillDAO billDAO;
@@ -33,21 +59,21 @@ public class DoctorController {
 
     private final int doctorId;
     private Appointment selectedAppointment;
-    
-    // Caches & Temp Lists
+
     private final List<Appointment> waitingListCache;
     private final List<PrescriptionItem> tempPrescriptionList;
     private final List<AppointmentService> tempServiceList;
+    private final List<Object> tempRows;
 
     private Timer refreshTimer;
     private static final int REFRESH_INTERVAL_MS = 5000;
+    private boolean refreshInProgress;
 
     public DoctorController(DoctorPanel doctorPanel, UserDAO userDAO, int doctorId) {
         this.doctorPanel = doctorPanel;
         this.userDAO = userDAO;
         this.doctorId = doctorId;
 
-        // Inisialisasi DAO
         this.appointmentDAO = new AppointmentDAO();
         this.medicalRecordDAO = new MedicalRecordDAO();
         this.billDAO = new BillDAO();
@@ -57,12 +83,11 @@ public class DoctorController {
         this.medicationDAO = new MedicationDAO();
         this.serviceFeeDAO = new ServiceFeeDAO();
 
-        // Inisialisasi List
         this.waitingListCache = new ArrayList<>();
         this.tempPrescriptionList = new ArrayList<>();
         this.tempServiceList = new ArrayList<>();
+        this.tempRows = new ArrayList<>();
 
-        // Setup Awal
         loadTreatmentServiceList();
         loadWaitingList();
         setupActionListeners();
@@ -71,9 +96,6 @@ public class DoctorController {
         setupWindowClosingListener();
     }
 
-    /**
-     * Mendaftarkan semua event listener untuk tombol dan interaksi tabel.
-     */
     private void setupActionListeners() {
         doctorPanel.getBtnStartConsult().addActionListener(e -> startConsultation());
         doctorPanel.getBtnSaveRecord().addActionListener(e -> saveMedicalRecord());
@@ -82,23 +104,25 @@ public class DoctorController {
         doctorPanel.getBtnRemoveSelectedPrescription().addActionListener(e -> removeSelectedPrescriptionItem());
         doctorPanel.getTableWaitingList().getSelectionModel().addListSelectionListener(this::tableSelectionChanged);
     }
-    
-    /**
-     * Mengatur listener saat window ditutup untuk memastikan status dokter menjadi offline.
-     */
+
     private void setupWindowClosingListener() {
-         javax.swing.SwingUtilities.getWindowAncestor(doctorPanel).addWindowListener(new java.awt.event.WindowAdapter() {
+        java.awt.Window window = SwingUtilities.getWindowAncestor(doctorPanel);
+        if (window == null) {
+            return;
+        }
+        window.addWindowListener(new java.awt.event.WindowAdapter() {
             @Override
             public void windowClosing(java.awt.event.WindowEvent windowEvent) {
-                userDAO.updateUserActiveStatus(doctorId, false);
+                stopAutoRefresh();
+                try {
+                    userDAO.updateUserActiveStatus(doctorId, false);
+                } catch (DataAccessException ignored) {
+                    // Jangan menghalangi penutupan aplikasi.
+                }
             }
         });
     }
 
-    /**
-     * Memulai timer untuk me-refresh daftar antrian secara otomatis setiap interval tertentu.
-     * Hanya berjalan jika tidak ada pasien yang sedang diperiksa.
-     */
     private void startAutoRefresh() {
         refreshTimer = new Timer(REFRESH_INTERVAL_MS, e -> {
             if (selectedAppointment == null) {
@@ -109,58 +133,85 @@ public class DoctorController {
     }
 
     public void stopAutoRefresh() {
-        if (refreshTimer != null) refreshTimer.stop();
-    }
-
-    /**
-     * Memuat daftar pasien yang sedang menunggu (Status: WAITING) untuk dokter yang login.
-     */
-    private void loadWaitingList() {
-        DefaultTableModel model = doctorPanel.getWaitingListModel();
-        model.setRowCount(0);
-
-        User currentDoctor = SessionManager.getInstance().getCurrentUser();
-        if (currentDoctor == null) return;
-
-        waitingListCache.clear();
-        waitingListCache.addAll(appointmentDAO.getWaitingListByDoctor(currentDoctor.getId(), LocalDate.now()));
-        
-        for (Appointment app : waitingListCache) {
-            Patient patient = patientDAO.getPatientById(app.getPatientId());
-            String patientName = (patient != null) ? patient.getName() : "Pasien Tidak Ditemukan (ID: " + app.getPatientId() + ")";
-            model.addRow(new Object[]{
-                app.getQueueNumber(),
-                patientName,
-                app.getStatus()
-            });
+        if (refreshTimer != null) {
+            refreshTimer.stop();
         }
     }
 
     /**
-     * Memuat daftar layanan/tindakan medis ke dalam ComboBox.
+     * Memuat antrean dokter secara asinkron agar EDT tidak diblokir query database.
      */
+    private void loadWaitingList() {
+        if (refreshInProgress) {
+            return;
+        }
+        refreshInProgress = true;
+
+        new SwingWorker<WaitingListResult, Void>() {
+            @Override
+            protected WaitingListResult doInBackground() {
+                User currentDoctor = SessionManager.getInstance().getCurrentUser();
+                if (currentDoctor == null) {
+                    return new WaitingListResult(new ArrayList<>(), new ArrayList<>());
+                }
+
+                List<Appointment> appointments =
+                        appointmentDAO.getWaitingListByDoctor(currentDoctor.getId(), LocalDate.now());
+                List<Object[]> rows = new ArrayList<>();
+                for (Appointment app : appointments) {
+                    Patient patient = patientDAO.getPatientById(app.getPatientId());
+                    String patientName = (patient != null)
+                            ? patient.getName()
+                            : "Pasien Tidak Ditemukan (ID: " + app.getPatientId() + ")";
+                    rows.add(new Object[]{app.getQueueNumber(), patientName, app.getStatus()});
+                }
+                return new WaitingListResult(appointments, rows);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    WaitingListResult result = get();
+                    DefaultTableModel model = doctorPanel.getWaitingListModel();
+                    model.setRowCount(0);
+                    waitingListCache.clear();
+                    waitingListCache.addAll(result.appointments);
+                    for (Object[] row : result.rows) {
+                        model.addRow(row);
+                    }
+                    updateBtnStartConsultState();
+                } catch (ExecutionException ex) {
+                    stopAutoRefresh();
+                    showError("Gagal memuat antrean:\n" + rootMessage(ex));
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    refreshInProgress = false;
+                }
+            }
+        }.execute();
+    }
+
     private void loadTreatmentServiceList() {
-        List<ServiceFee> services = serviceFeeDAO.getAllServiceFees();
-        DefaultComboBoxModel<ServiceFee> model = new DefaultComboBoxModel<>();
-        if (services != null) {
+        try {
+            List<ServiceFee> services = serviceFeeDAO.getAllServiceFees();
+            DefaultComboBoxModel<ServiceFee> model = new DefaultComboBoxModel<>();
             for (ServiceFee service : services) {
                 model.addElement(service);
             }
+            doctorPanel.getComboTreatmentService().setModel(model);
+            doctorPanel.getComboTreatmentService().setSelectedIndex(-1);
+        } catch (DataAccessException ex) {
+            showError("Gagal memuat daftar layanan:\n" + ex.getMessage());
         }
-        doctorPanel.getComboTreatmentService().setModel(model);
-        doctorPanel.getComboTreatmentService().setSelectedIndex(-1);
     }
 
-    /**
-     * Menangani perubahan seleksi pada tabel antrian.
-     * Mengaktifkan/menonaktifkan tombol konsultasi berdasarkan status pasien.
-     */
     private void tableSelectionChanged(ListSelectionEvent e) {
         if (e.getValueIsAdjusting() || selectedAppointment != null) {
-            // Jika sedang memeriksa pasien, cegah seleksi baris lain
             if (doctorPanel.getTableWaitingList().getSelectedRow() != -1 && selectedAppointment != null) {
                 doctorPanel.getTableWaitingList().clearSelection();
-                JOptionPane.showMessageDialog(doctorPanel, "Anda sedang memeriksa pasien. Simpan rekam medis terlebih dahulu.");
+                JOptionPane.showMessageDialog(doctorPanel,
+                        "Anda sedang memeriksa pasien. Simpan rekam medis terlebih dahulu.");
             }
             return;
         }
@@ -179,11 +230,6 @@ public class DoctorController {
         }
     }
 
-    /**
-     * Memulai sesi konsultasi dengan pasien yang dipilih.
-     * Mengubah status janji temu menjadi 'IN_CONSULTATION', mengunci UI antrian,
-     * dan menampilkan detail info pasien.
-     */
     private void startConsultation() {
         int selectedRow = doctorPanel.getTableWaitingList().getSelectedRow();
         if (selectedRow == -1 || selectedAppointment != null) {
@@ -197,44 +243,44 @@ public class DoctorController {
             return;
         }
 
-        if (appointmentDAO.updateStatus(appToConsult.getId(), "IN_CONSULTATION")) {
+        try {
+            if (!appointmentDAO.updateStatus(appToConsult.getId(), "IN_CONSULTATION")) {
+                JOptionPane.showMessageDialog(doctorPanel, "Gagal memperbarui status pasien.",
+                        "Error", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+
             appToConsult.setStatus("IN_CONSULTATION");
             selectedAppointment = appToConsult;
             doctorPanel.getBtnStartConsult().setEnabled(false);
             doctorPanel.getTableWaitingList().clearSelection();
-            
-            // Tampilkan Data Pasien di Panel Informasi
+
             Patient patient = patientDAO.getPatientById(appToConsult.getPatientId());
             if (patient != null) {
                 doctorPanel.setPatientInfo(
-                    patient.getName(),
-                    patient.getNik(),
-                    patient.getGender(),
-                    patient.getBirthDate().toString(),
-                    patient.getPhoneNumber(),
-                    patient.getAddress(),
-                    String.valueOf(appToConsult.getWeight()), 
-                    String.valueOf(appToConsult.getHeight()), 
-                    appToConsult.getBloodPressure() 
+                        patient.getName(),
+                        patient.getNik(),
+                        patient.getGender(),
+                        patient.getBirthDate() == null ? "-" : patient.getBirthDate().toString(),
+                        patient.getPhoneNumber(),
+                        patient.getAddress(),
+                        String.valueOf(appToConsult.getWeight()),
+                        String.valueOf(appToConsult.getHeight()),
+                        appToConsult.getBloodPressure()
                 );
                 doctorPanel.showPatientInfoView();
             }
-            
-            JOptionPane.showMessageDialog(doctorPanel, "Mulai pemeriksaan untuk Antrian No: " + appToConsult.getQueueNumber());
-        } else {
-            JOptionPane.showMessageDialog(doctorPanel, "Gagal memperbarui status pasien.", "Error", JOptionPane.ERROR_MESSAGE);
+
+            JOptionPane.showMessageDialog(doctorPanel,
+                    "Mulai pemeriksaan untuk Antrian No: " + appToConsult.getQueueNumber());
+        } catch (DataAccessException ex) {
+            showError("Gagal memulai konsultasi:\n" + ex.getMessage());
         }
     }
 
     /**
-     * Menyimpan seluruh data rekam medis ke database.
-     * Proses meliputi:
-     * 1. Validasi input.
-     * 2. Simpan Rekam Medis (Diagnosa, dll).
-     * 3. Simpan item resep obat.
-     * 4. Simpan item tindakan layanan tambahan.
-     * 5. Buat Tagihan (Bill) mencakup biaya dokter, obat, dan layanan.
-     * 6. Update status pasien (ke Farmasi atau Kasir).
+     * Menyimpan rekam medis, resep, layanan, tagihan, dan status dalam satu transaksi.
+     * Proses database dijalankan di background agar UI tidak freeze.
      */
     private void saveMedicalRecord() {
         if (selectedAppointment == null) {
@@ -242,111 +288,171 @@ public class DoctorController {
             return;
         }
 
-        String symptoms = doctorPanel.getSymptoms().trim();
-        String diagnosis = doctorPanel.getDiagnosis().trim();
-        String treatment = doctorPanel.getTreatment().trim();
+        final String symptoms = doctorPanel.getSymptoms().trim();
+        final String diagnosis = doctorPanel.getDiagnosis().trim();
+        final String treatment = doctorPanel.getTreatment().trim();
 
-        // Validasi User Dokter
-        User currentDoctor = SessionManager.getInstance().getCurrentUser();
-        if (currentDoctor == null || !"DOCTOR".equals(currentDoctor.getRole().name())) {
-            JOptionPane.showMessageDialog(doctorPanel, "Sesi dokter tidak valid.", "Error", JOptionPane.ERROR_MESSAGE);
+        final User currentDoctor = SessionManager.getInstance().getCurrentUser();
+        if (currentDoctor == null || currentDoctor.getRole() == null
+                || !"DOCTOR".equals(currentDoctor.getRole().name())) {
+            JOptionPane.showMessageDialog(doctorPanel, "Sesi dokter tidak valid.",
+                    "Error", JOptionPane.ERROR_MESSAGE);
             return;
         }
-        
-        double consultationFeeValue = currentDoctor.getConsultationFee();
 
         if (symptoms.isEmpty() || diagnosis.isEmpty() || treatment.isEmpty()) {
-            JOptionPane.showMessageDialog(doctorPanel, "Semua field gejala, diagnosa, dan tindakan harus diisi.");
+            JOptionPane.showMessageDialog(doctorPanel,
+                    "Semua field gejala, diagnosa, dan tindakan harus diisi.");
             return;
         }
 
-        try {
-            // 1. Simpan Rekam Medis
-            MedicalRecord mr = new MedicalRecord(0, selectedAppointment.getId(), symptoms, diagnosis, treatment, consultationFeeValue);
-            int medicalRecordId = medicalRecordDAO.addMedicalRecord(mr);
+        final int appointmentId = selectedAppointment.getId();
+        final double consultationFee = currentDoctor.getConsultationFee();
+        final List<PrescriptionItem> prescriptionSnapshot = new ArrayList<>(tempPrescriptionList);
+        final List<AppointmentService> serviceSnapshot = new ArrayList<>(tempServiceList);
 
-            if (medicalRecordId > 0) {
-                double totalMedCost = 0, totalServCost = 0;
+        setBusy(true);
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() throws Exception {
+                Connection conn = null;
+                try {
+                    conn = DatabaseConnection.beginTransaction();
 
-                // 2. Simpan Resep Obat
-                for (PrescriptionItem item : tempPrescriptionList) {
-                    item.setMedicalRecordId(medicalRecordId);
-                    item.setStatus("PENDING");
-                    prescriptionItemDAO.addPrescriptionItem(item);
-                    totalMedCost += item.getSubTotal();
+                    MedicalRecord mr = new MedicalRecord(0, appointmentId, symptoms, diagnosis, treatment, consultationFee);
+                    int medicalRecordId = medicalRecordDAO.addMedicalRecord(conn, mr);
+                    if (medicalRecordId <= 0) {
+                        throw new SQLException("Gagal menyimpan rekam medis.");
+                    }
+
+                    double totalMedicationCost = 0;
+                    for (PrescriptionItem item : prescriptionSnapshot) {
+                        item.setMedicalRecordId(medicalRecordId);
+                        item.setStatus("PENDING");
+                        if (!prescriptionItemDAO.addPrescriptionItem(conn, item)) {
+                            throw new SQLException("Gagal menyimpan item resep.");
+                        }
+                        totalMedicationCost += item.getSubTotal();
+                    }
+
+                    double totalServiceCost = 0;
+                    for (AppointmentService service : serviceSnapshot) {
+                        service.setAppointmentId(appointmentId);
+                        if (!appointmentServiceDAO.addAppointmentService(conn, service)) {
+                            throw new SQLException("Gagal menyimpan layanan tindakan.");
+                        }
+                        totalServiceCost += service.getSubTotal();
+                    }
+
+                    Bill newBill = new Bill(0, appointmentId, totalMedicationCost,
+                            totalServiceCost, consultationFee, false);
+                    if (!billDAO.createBill(conn, newBill)) {
+                        throw new SQLException("Gagal menyimpan tagihan.");
+                    }
+
+                    String nextStatus = prescriptionSnapshot.isEmpty() ? "IN_CASHIER" : "IN_PHARMACY";
+                    if (!appointmentDAO.updateStatus(conn, appointmentId, nextStatus)) {
+                        throw new SQLException("Gagal memperbarui status pasien.");
+                    }
+
+                    conn.commit();
+                    return nextStatus;
+                } catch (Exception e) {
+                    if (conn != null) {
+                        try {
+                            conn.rollback();
+                        } catch (SQLException ignored) {
+                            // error asli lebih penting
+                        }
+                    }
+                    throw e;
+                } finally {
+                    if (conn != null) {
+                        try {
+                            conn.close();
+                        } catch (SQLException ignored) {
+                            // abaikan
+                        }
+                    }
                 }
+            }
 
-                // 3. Simpan Layanan Tambahan
-                for (AppointmentService service : tempServiceList) {
-                    service.setAppointmentId(selectedAppointment.getId());
-                    appointmentServiceDAO.addAppointmentService(service); 
-                    totalServCost += service.getSubTotal();
-                }
-
-                // 4. Buat Tagihan (Bill)
-                Bill newBill = new Bill(0, selectedAppointment.getId(), totalMedCost, totalServCost, consultationFeeValue, false);
-
-                if (billDAO.createBill(newBill)) {
-                    // 5. Tentukan Status Selanjutnya
-                    String nextStatus = (tempPrescriptionList.isEmpty()) ? "IN_CASHIER" : "IN_PHARMACY";
-
-                    appointmentDAO.updateStatus(selectedAppointment.getId(), nextStatus);
+            @Override
+            protected void done() {
+                try {
+                    String nextStatus = get();
                     selectedAppointment = null;
-
-                    String message = "Rekam medis dan tagihan disimpan. Pasien diarahkan ke: " + nextStatus;
-                    JOptionPane.showMessageDialog(doctorPanel, message);
-                    
-                    // Reset UI
-                    doctorPanel.clearForm();
                     tempPrescriptionList.clear();
                     tempServiceList.clear();
+                    tempRows.clear();
+                    doctorPanel.clearForm();
                     doctorPanel.getComboTreatmentService().setSelectedIndex(-1);
                     doctorPanel.showQueueView();
+
+                    JOptionPane.showMessageDialog(doctorPanel,
+                            "Rekam medis dan tagihan disimpan. Pasien diarahkan ke: " + nextStatus,
+                            "Sukses", JOptionPane.INFORMATION_MESSAGE);
+
                     loadWaitingList();
+                } catch (ExecutionException ex) {
+                    showError("Gagal menyimpan rekam medis:\n" + rootMessage(ex));
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    showError("Penyimpanan dibatalkan.");
+                } finally {
+                    setBusy(false);
                     updateBtnStartConsultState();
-                } else {
-                    JOptionPane.showMessageDialog(doctorPanel, "Gagal menyimpan Tagihan.", "Error", JOptionPane.ERROR_MESSAGE);
                 }
-            } else {
-                JOptionPane.showMessageDialog(doctorPanel, "Gagal menyimpan Rekam Medis.", "Error", JOptionPane.ERROR_MESSAGE);
             }
-        } catch (Exception e) {
-            JOptionPane.showMessageDialog(doctorPanel, "Error saat menyimpan: " + e.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
-            e.printStackTrace();
-        }
+        }.execute();
     }
 
-    /**
-     * Menampilkan dialog untuk memilih dan menambahkan obat ke daftar resep sementara.
-     * Memvalidasi stok obat sebelum menambahkan.
-     */
     private void showAddMedicationDialog() {
         if (selectedAppointment == null) {
             JOptionPane.showMessageDialog(doctorPanel, "Mulai konsultasi terlebih dahulu.");
             return;
         }
 
-        List<Medication> meds = medicationDAO.getAllMedications();
+        List<Medication> meds;
+        try {
+            meds = medicationDAO.getAllMedications();
+        } catch (DataAccessException ex) {
+            showError("Gagal memuat daftar obat:\n" + ex.getMessage());
+            return;
+        }
+
+        if (meds == null || meds.isEmpty()) {
+            JOptionPane.showMessageDialog(doctorPanel,
+                    "Belum ada data obat. Tambahkan obat terlebih dahulu di menu inventori.",
+                    "Info", JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+
         JComboBox<Medication> comboMeds = new JComboBox<>(meds.toArray(new Medication[0]));
         JTextField txtQty = new JTextField("1");
         JTextField txtInstructions = new JTextField();
-        
+
         final JComponent[] inputs = new JComponent[]{
             new JLabel("Pilih Obat:"), comboMeds,
             new JLabel("Jumlah:"), txtQty,
             new JLabel("Aturan Pakai:"), txtInstructions
         };
-        
-        int result = JOptionPane.showConfirmDialog(null, inputs, "Tambah Obat", JOptionPane.PLAIN_MESSAGE);
-        
+
+        int result = JOptionPane.showConfirmDialog(doctorPanel, inputs, "Tambah Obat", JOptionPane.PLAIN_MESSAGE);
+
         if (result == JOptionPane.OK_OPTION) {
             try {
                 Medication med = (Medication) comboMeds.getSelectedItem();
-                int qty = Integer.parseInt(txtQty.getText());
-                String instructions = txtInstructions.getText();
+                if (med == null) {
+                    JOptionPane.showMessageDialog(doctorPanel, "Pilih obat terlebih dahulu.");
+                    return;
+                }
+                int qty = Integer.parseInt(txtQty.getText().trim());
+                String instructions = txtInstructions.getText().trim();
 
                 if (qty <= 0 || qty > med.getStockQuantity()) {
-                    JOptionPane.showMessageDialog(doctorPanel, "Jumlah tidak valid atau stok tidak mencukupi.");
+                    JOptionPane.showMessageDialog(doctorPanel,
+                            "Jumlah tidak valid atau stok tidak mencukupi.");
                     return;
                 }
 
@@ -355,23 +461,23 @@ public class DoctorController {
                 item.setQuantity(qty);
                 item.setInstructions(instructions);
                 item.setPriceAtTime(med.getPrice());
-                item.setStatus("PENDING"); 
+                item.setStatus("PENDING");
 
                 tempPrescriptionList.add(item);
-                doctorPanel.getPrescriptionModel().addRow(new Object[]{"Obat", med.getName(), qty, med.getPrice(), item.getSubTotal(), instructions});
+                tempRows.add(item);
+                doctorPanel.getPrescriptionModel().addRow(
+                        new Object[]{"Obat", med.getName(), qty, med.getPrice(), item.getSubTotal(), instructions});
             } catch (NumberFormatException e) {
                 JOptionPane.showMessageDialog(doctorPanel, "Jumlah harus angka.");
             }
         }
     }
 
-    /**
-     * Menangani pemilihan layanan/tindakan dari ComboBox dan menambahkannya ke daftar sementara.
-     */
     private void handleServiceSelection() {
         ServiceFee selectedService = (ServiceFee) doctorPanel.getComboTreatmentService().getSelectedItem();
-        
-        if (selectedService == null) return; 
+        if (selectedService == null) {
+            return;
+        }
 
         if (selectedAppointment == null) {
             JOptionPane.showMessageDialog(doctorPanel, "Mulai konsultasi terlebih dahulu.");
@@ -380,19 +486,21 @@ public class DoctorController {
         }
 
         int qty = 1;
-        AppointmentService service = new AppointmentService(selectedAppointment.getId(), selectedService.getId(), qty, selectedService.getPrice());
+        AppointmentService service = new AppointmentService(
+                selectedAppointment.getId(), selectedService.getId(), qty, selectedService.getPrice());
         tempServiceList.add(service);
-        
-        doctorPanel.getPrescriptionModel().addRow(new Object[]{"Tind. Layanan", selectedService.getName(), qty, selectedService.getPrice(), service.getSubTotal(), ""}); 
-        
-        // Reset combo box di thread UI agar tidak memicu event loop
-        javax.swing.SwingUtilities.invokeLater(() -> {
-            doctorPanel.getComboTreatmentService().setSelectedIndex(-1);
-        });
+        tempRows.add(service);
+
+        doctorPanel.getPrescriptionModel().addRow(
+                new Object[]{"Tind. Layanan", selectedService.getName(), qty,
+                    selectedService.getPrice(), service.getSubTotal(), ""});
+
+        SwingUtilities.invokeLater(() -> doctorPanel.getComboTreatmentService().setSelectedIndex(-1));
     }
 
     /**
-     * Menghapus item (obat atau layanan) yang dipilih dari tabel resep sementara.
+     * Menghapus item berdasarkan pemetaan baris tabel ke objek asli,
+     * sehingga baris obat dan layanan tidak tertukar.
      */
     private void removeSelectedPrescriptionItem() {
         int selectedRow = doctorPanel.getTablePrescription().getSelectedRow();
@@ -400,37 +508,56 @@ public class DoctorController {
             JOptionPane.showMessageDialog(doctorPanel, "Pilih item yang akan dihapus dari tabel.");
             return;
         }
-
-        DefaultTableModel model = doctorPanel.getPrescriptionModel();
-        String jenisItem = (String) model.getValueAt(selectedRow, 0);
-
-        if ("Obat".equals(jenisItem)) {
-            tempPrescriptionList.remove(selectedRow);
-        } else if ("Tind. Layanan".equals(jenisItem)) {
-             String namaItem = (String) model.getValueAt(selectedRow, 1);
-             int qtyItem = (Integer) model.getValueAt(selectedRow, 2);
-             double hargaItem = (Double) model.getValueAt(selectedRow, 3);
-             
-             // Hapus item dari list layanan berdasarkan kriteria pencocokan
-             tempServiceList.removeIf(s -> 
-                 s.getQuantity() == qtyItem && 
-                 s.getPriceAtTime() == hargaItem && 
-                 serviceFeeDAO.getServiceFeeById(s.getServiceFeeId()).getName().equals(namaItem)
-             );
+        if (selectedRow >= tempRows.size()) {
+            JOptionPane.showMessageDialog(doctorPanel, "Data item tidak sinkron. Muat ulang form.");
+            return;
         }
 
-        model.removeRow(selectedRow);
+        Object removed = tempRows.remove(selectedRow);
+        if (removed instanceof PrescriptionItem) {
+            tempPrescriptionList.remove(removed);
+        } else if (removed instanceof AppointmentService) {
+            tempServiceList.remove(removed);
+        }
+
+        doctorPanel.getPrescriptionModel().removeRow(selectedRow);
     }
 
-    /**
-     * Mengupdate status tombol "Mulai Konsultasi" berdasarkan seleksi tabel dan status antrian.
-     */
     private void updateBtnStartConsultState() {
         boolean hasSelection = doctorPanel.getTableWaitingList().getSelectedRow() != -1;
         doctorPanel.getBtnStartConsult().setEnabled(selectedAppointment == null && hasSelection);
     }
 
+    private void setBusy(boolean busy) {
+        doctorPanel.getBtnSaveRecord().setEnabled(!busy);
+        doctorPanel.getBtnAddMedication().setEnabled(!busy);
+        doctorPanel.getBtnRemoveSelectedPrescription().setEnabled(!busy);
+        doctorPanel.getComboTreatmentService().setEnabled(!busy);
+        if (busy) {
+            doctorPanel.getBtnStartConsult().setEnabled(false);
+        }
+    }
+
+    private void showError(String message) {
+        JOptionPane.showMessageDialog(doctorPanel, message, "Error", JOptionPane.ERROR_MESSAGE);
+    }
+
+    private String rootMessage(Throwable ex) {
+        Throwable cause = ex.getCause();
+        return cause != null ? cause.getMessage() : ex.getMessage();
+    }
+
     public Appointment getSelectedAppointment() {
         return selectedAppointment;
+    }
+
+    private static final class WaitingListResult {
+        private final List<Appointment> appointments;
+        private final List<Object[]> rows;
+
+        private WaitingListResult(List<Appointment> appointments, List<Object[]> rows) {
+            this.appointments = appointments;
+            this.rows = rows;
+        }
     }
 }

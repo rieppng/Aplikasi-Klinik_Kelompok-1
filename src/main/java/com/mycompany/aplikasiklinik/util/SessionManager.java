@@ -1,41 +1,47 @@
 package com.mycompany.aplikasiklinik.util;
 
 import com.mycompany.aplikasiklinik.model.entity.User;
+import com.mycompany.aplikasiklinik.model.entity.UserRole;
 
 /**
  * Mengelola sesi pengguna saat ini dalam aplikasi.
- * Mengimplementasikan pola Singleton untuk memastikan hanya ada satu instance
- * yang mengatur data login pengguna di seluruh aplikasi.
+ * Mengimplementasikan pola Singleton yang aman dipanggil dari beberapa thread.
  */
 public class SessionManager {
 
-    private static SessionManager instance;
-    private User currentUser;
+    private static volatile SessionManager instance;
+    private volatile User currentUser;
 
-    /**
-     * Konstruktor privat untuk mencegah instansiasi langsung dari luar kelas.
-     */
-    private SessionManager() {}
+    private SessionManager() {
+    }
 
     /**
      * Mengembalikan satu-satunya instance dari SessionManager (Singleton).
-     * Jika instance belum ada, maka akan dibuat terlebih dahulu.
-     *
-     * @return instance tunggal dari SessionManager.
      */
     public static SessionManager getInstance() {
-        if (instance == null) {
-            instance = new SessionManager();
+        SessionManager local = instance;
+        if (local == null) {
+            synchronized (SessionManager.class) {
+                local = instance;
+                if (local == null) {
+                    local = new SessionManager();
+                    instance = local;
+                }
+            }
         }
-        return instance;
+        return local;
     }
 
     /**
      * Menyimpan objek pengguna yang sedang login ke dalam sesi.
+     * Password tidak disimpan di sesi demi keamanan.
      *
      * @param user objek User yang telah berhasil login.
      */
-    public void setCurrentUser(User user) {
+    public synchronized void setCurrentUser(User user) {
+        if (user != null) {
+            user.setPassword(null);
+        }
         this.currentUser = user;
     }
 
@@ -49,18 +55,32 @@ public class SessionManager {
     }
 
     /**
-     * Memeriksa apakah ada pengguna yang sedang dalam keadaan login.
-     *
-     * @return true jika pengguna sedang login, false jika tidak.
+     * Mengembalikan ID pengguna aktif, atau -1 jika belum login.
+     */
+    public int getCurrentUserId() {
+        User user = currentUser;
+        return user == null ? -1 : user.getId();
+    }
+
+    /**
+     * Mengembalikan role pengguna aktif, atau null jika belum login.
+     */
+    public UserRole getCurrentRole() {
+        User user = currentUser;
+        return user == null ? null : user.getRole();
+    }
+
+    /**
+     * Memeriksa apakah ada pengguna yang sedang login.
      */
     public boolean isLoggedIn() {
         return currentUser != null;
     }
 
     /**
-     * Mengakhiri sesi pengguna saat ini dengan mengatur currentUser menjadi null.
+     * Mengakhiri sesi pengguna saat ini.
      */
-    public void logout() {
+    public synchronized void logout() {
         this.currentUser = null;
     }
 }

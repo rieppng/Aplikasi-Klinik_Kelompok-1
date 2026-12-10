@@ -3,7 +3,9 @@ package com.mycompany.aplikasiklinik;
 import java.sql.SQLException;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
 import com.mycompany.aplikasiklinik.model.db.DatabaseConnection;
+import com.mycompany.aplikasiklinik.util.UITheme;
 import com.mycompany.aplikasiklinik.view.LoginView;
 import com.mycompany.aplikasiklinik.controller.LoginController;
 
@@ -22,8 +24,7 @@ public class Main {
      */
     public static void main(String[] args) {
         // Langkah 1: Uji koneksi database sebelum memulai antarmuka pengguna
-        try {
-            DatabaseConnection.getConnection();
+        try (var connection = DatabaseConnection.getConnection()) {
             System.out.println("Koneksi Database Awal Berhasil!");
         } catch (SQLException e) {
             // Jika koneksi gagal, tampilkan pesan error dan hentikan aplikasi
@@ -37,8 +38,26 @@ public class Main {
             return; // Hentikan eksekusi jika database tidak tersedia
         }
 
+        // Handler global: tampilkan pesan yang jelas, jangan biarkan EDT mati diam-diam.
+        Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
+            throwable.printStackTrace();
+            SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
+                    null,
+                    "Terjadi kesalahan tak terduga:\n" + throwable.getMessage(),
+                    "Error Aplikasi",
+                    JOptionPane.ERROR_MESSAGE
+            ));
+        });
+
         // Langkah 2: Inisialisasi antarmuka pengguna (GUI) di thread EDT (Event Dispatch Thread)
         SwingUtilities.invokeLater(() -> {
+            try {
+                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+            } catch (Exception ignored) {
+                // Gunakan Look & Feel default jika gagal.
+            }
+            UITheme.installDefaults();
+
             LoginView loginView = new LoginView();
             new LoginController(loginView); // Hubungkan view dengan controller
             loginView.setVisible(true);    // Tampilkan layar login

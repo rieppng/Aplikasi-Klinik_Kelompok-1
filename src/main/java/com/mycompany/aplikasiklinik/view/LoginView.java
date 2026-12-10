@@ -1,132 +1,145 @@
 package com.mycompany.aplikasiklinik.view;
 
+import com.mycompany.aplikasiklinik.util.UITheme;
 import java.awt.*;
 import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 
 /**
- * Class LoginView
- * * Merepresentasikan tampilan antarmuka untuk proses Login pengguna.
- * Menggunakan GridBagLayout untuk menempatkan form di tengah layar secara responsif.
+ * Tampilan login pengguna.
  */
 public class LoginView extends JFrame {
 
-    // Komponen UI
     private JTextField txtUsername;
     private JPasswordField txtPassword;
     private JButton btnLogin;
     private JButton btnCancel;
 
-    /**
-     * Konstruktor LoginView.
-     * Menginisialisasi frame, komponen form, layout, dan properti dasar window.
-     */
     public LoginView() {
-        setTitle("Login Sistem Klinik");
+        setTitle("Login - Sistem Informasi Klinik");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        setResizable(false); 
+        setResizable(false);
 
         initializeComponents();
         setupLayout();
 
-        pack(); 
-        setLocationRelativeTo(null); // Tampil di tengah layar
+        pack();
+        setMinimumSize(getSize());
+        setLocationRelativeTo(null);
+        getRootPane().setDefaultButton(btnLogin);
     }
 
-    /**
-     * Menginisialisasi objek komponen UI seperti TextField dan Button.
-     */
     private void initializeComponents() {
-        txtUsername = new JTextField(20);
-        txtPassword = new JPasswordField(20);
-        btnLogin = new JButton("Login");
+        txtUsername = new JTextField(22);
+        txtPassword = new JPasswordField(22);
+        btnLogin = new JButton("Masuk");
         btnCancel = new JButton("Keluar");
 
-        // Styling Tombol
-        btnLogin.setBackground(new Color(0, 102, 204)); 
-        btnLogin.setForeground(Color.WHITE);
-        btnLogin.setFont(new Font("Arial", Font.BOLD, 12));
+        UITheme.styleTextField(txtUsername);
+        UITheme.styleTextField(txtPassword);
+        UITheme.stylePrimaryButton(btnLogin);
+        UITheme.styleSecondaryButton(btnCancel);
 
-        // Event Listener Sederhana untuk tombol Cancel
-        btnCancel.addActionListener(e -> System.exit(0));
+        txtUsername.putClientProperty("JTextField.placeholderText", "Masukkan username");
+        txtPassword.putClientProperty("JTextField.placeholderText", "Masukkan password");
+
+        btnCancel.addActionListener(e -> {
+            int confirm = JOptionPane.showConfirmDialog(this,
+                    "Keluar dari aplikasi?", "Konfirmasi", JOptionPane.YES_NO_OPTION);
+            if (confirm == JOptionPane.YES_OPTION) {
+                dispose();
+                System.exit(0);
+            }
+        });
     }
 
-    /**
-     * Menyusun komponen ke dalam Panel menggunakan GridBagLayout.
-     */
     private void setupLayout() {
-        JPanel mainPanel = new JPanel(new GridBagLayout());
-        mainPanel.setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20)); 
+        JPanel root = new JPanel(new BorderLayout());
+        root.setBackground(UITheme.BACKGROUND);
+        root.setBorder(new EmptyBorder(24, 24, 24, 24));
+
+        JPanel card = new JPanel(new GridBagLayout());
+        card.setBackground(UITheme.SURFACE);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(UITheme.BORDER, 1, true),
+                new EmptyBorder(28, 32, 24, 32)));
+
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(5, 5, 5, 5); 
-
-        // --- Header Judul ---
-        JLabel lblTitle = new JLabel("KLINIK SEHAT");
-        lblTitle.setFont(new Font("SansSerif", Font.BOLD, 24));
-        lblTitle.setForeground(Color.DARK_GRAY);
-        
-        gbc.gridx = 0; gbc.gridy = 0; 
-        gbc.gridwidth = 2; 
-        gbc.anchor = GridBagConstraints.CENTER;
-        mainPanel.add(lblTitle, gbc);
-
-        // --- Label & Input Username ---
-        gbc.gridwidth = 1; gbc.gridy = 1; gbc.gridx = 0; 
+        gbc.insets = new Insets(6, 6, 6, 6);
         gbc.anchor = GridBagConstraints.WEST;
-        mainPanel.add(new JLabel("Username:"), gbc);
+        gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        gbc.gridx = 1;
-        mainPanel.add(txtUsername, gbc);
+        JLabel lblBrand = new JLabel("Klinik Sehat Sejahtera");
+        lblBrand.setFont(UITheme.FONT_TITLE);
+        lblBrand.setForeground(UITheme.PRIMARY_DARK);
 
-        // --- Label & Input Password ---
-        gbc.gridy = 2; gbc.gridx = 0;
-        mainPanel.add(new JLabel("Password:"), gbc);
+        JLabel lblSubtitle = new JLabel("Silakan masuk untuk melanjutkan");
+        lblSubtitle.setFont(UITheme.FONT_BODY);
+        lblSubtitle.setForeground(UITheme.MUTED);
 
-        gbc.gridx = 1;
-        mainPanel.add(txtPassword, gbc);
+        gbc.gridx = 0;
+        gbc.gridy = 0;
+        gbc.gridwidth = 2;
+        gbc.anchor = GridBagConstraints.CENTER;
+        card.add(lblBrand, gbc);
 
-        // --- Panel Tombol ---
-        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        gbc.gridy = 1;
+        gbc.insets = new Insets(2, 6, 18, 6);
+        card.add(lblSubtitle, gbc);
+
+        gbc.gridwidth = 1;
+        gbc.anchor = GridBagConstraints.WEST;
+        gbc.insets = new Insets(6, 6, 4, 6);
+
+        gbc.gridx = 0;
+        gbc.gridy = 2;
+        JLabel lblUser = new JLabel("Username");
+        lblUser.setFont(UITheme.FONT_SUBHEADING);
+        lblUser.setForeground(UITheme.TEXT);
+        card.add(lblUser, gbc);
+
+        gbc.gridx = 0;
+        gbc.gridy = 3;
+        gbc.gridwidth = 2;
+        card.add(txtUsername, gbc);
+
+        gbc.gridy = 4;
+        gbc.gridwidth = 1;
+        JLabel lblPass = new JLabel("Password");
+        lblPass.setFont(UITheme.FONT_SUBHEADING);
+        lblPass.setForeground(UITheme.TEXT);
+        card.add(lblPass, gbc);
+
+        gbc.gridx = 0;
+        gbc.gridy = 5;
+        gbc.gridwidth = 2;
+        card.add(txtPassword, gbc);
+
+        JPanel buttonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        buttonPanel.setOpaque(false);
         buttonPanel.add(btnCancel);
         buttonPanel.add(btnLogin);
 
-        gbc.gridy = 3; gbc.gridx = 0; 
-        gbc.gridwidth = 2;
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        mainPanel.add(buttonPanel, gbc);
+        gbc.gridy = 6;
+        gbc.insets = new Insets(18, 6, 0, 6);
+        card.add(buttonPanel, gbc);
 
-        add(mainPanel);
+        root.add(card, BorderLayout.CENTER);
+        add(root);
     }
 
-    // --- GETTERS ---
-
-    /**
-     * Mengambil teks input dari field Username.
-     * @return String username yang diinputkan.
-     */
     public String getUsernameInput() {
         return txtUsername.getText();
     }
 
-    /**
-     * Mengambil password dari field Password.
-     * @return String password (dikonversi dari char[]).
-     */
     public String getPasswordInput() {
         return new String(txtPassword.getPassword());
     }
 
-    /**
-     * Mengakses tombol Login untuk keperluan penambahan ActionListener di Controller.
-     * @return Objek JButton login.
-     */
     public JButton getBtnLogin() {
         return btnLogin;
     }
 
-    /**
-     * Menampilkan dialog pesan informasi atau error kepada pengguna.
-     * @param message Pesan yang ingin ditampilkan.
-     */
     public void showMessage(String message) {
         JOptionPane.showMessageDialog(this, message);
     }

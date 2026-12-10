@@ -1,0 +1,40 @@
+# Hasil kompilasi & build (Java & Maven)
+*.class
+*.jar
+*.war
+*.ear
+target/
+build/
+out/
+hs_err_pid*
+replay_pid*
+
+# File IDE / editor
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+nbproject/private/
+
+# Tool AI / konfigurasi lokal agen
+.opencode/
+.agents/
+
+# File OS & arsip lokal
+Thumbs.db
+desktop.ini
+.DS_Store
+*.zip
+*.tar.gz
+*.rar
+*.log
+
+# Kredensial / konfigurasi lokal
+.env
+.env.*
+*.local.properties
+config.properties
+application-local.properties

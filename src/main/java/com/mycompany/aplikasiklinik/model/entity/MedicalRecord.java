@@ -4,8 +4,8 @@ package com.mycompany.aplikasiklinik.model.entity;
  * Entitas yang merepresentasikan rekam medis pasien setelah diperiksa oleh dokter.
  * Berisi gejala, diagnosis, dan rencana tindakan.
  * 
- * Catatan: Biaya konsultasi tidak disimpan di sini karena sekarang diambil dari
- * entitas User (dokter) atau Appointment, sesuai dengan kebutuhan sistem.
+ * Catatan: Biaya konsultasi disimpan di sini untuk setiap rekam medis,
+ * mengikuti kolom `consultation_fee` pada skema database.
  */
 public class MedicalRecord {
 
@@ -14,8 +14,7 @@ public class MedicalRecord {
     private String symptoms;   // Gejala yang dikeluhkan pasien
     private String diagnosis;  // Diagnosis medis oleh dokter
     private String treatment;  // Tindakan atau terapi yang diberikan
-
-    // private double consultationFee; // Tidak digunakan — biaya konsultasi diambil dari User/Appointment
+    private double consultationFee; // Biaya konsultasi saat rekam medis dibuat
 
     /**
      * Konstruktor default (tanpa parameter).
@@ -37,11 +36,11 @@ public class MedicalRecord {
         this.symptoms = symptoms;
         this.diagnosis = diagnosis;
         this.treatment = treatment;
+        this.consultationFee = 0.0;
     }
 
     /**
-     * Konstruktor tambahan (tidak aktif) untuk kompatibilitas historis.
-     * Parameter consultationFee diabaikan karena tidak lagi digunakan.
+     * Konstruktor dengan biaya konsultasi sesuai skema database.
      */
     public MedicalRecord(int id, int appointmentId, String symptoms, String diagnosis, String treatment, double consultationFee) {
         this.id = id;
@@ -49,7 +48,7 @@ public class MedicalRecord {
         this.symptoms = symptoms;
         this.diagnosis = diagnosis;
         this.treatment = treatment;
-        // this.consultationFee = consultationFee; // Dinonaktifkan
+        this.consultationFee = consultationFee;
     }
 
     // --- Getter dan Setter ---
@@ -94,6 +93,11 @@ public class MedicalRecord {
         this.treatment = treatment;
     }
 
-    // public double getConsultationFee() { return consultationFee; }
-    // public void setConsultationFee(double consultationFee) { this.consultationFee = consultationFee; }
+    public double getConsultationFee() {
+        return consultationFee;
+    }
+
+    public void setConsultationFee(double consultationFee) {
+        this.consultationFee = consultationFee;
+    }
 }

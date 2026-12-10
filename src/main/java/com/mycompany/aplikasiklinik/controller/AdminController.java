@@ -211,9 +211,18 @@ public class AdminController {
         int id = (int) adminPanel.getFeeTableModel().getValueAt(selectedRow, 0);
         String name = adminPanel.getFeeNameInput().trim();
         String priceStr = adminPanel.getFeePriceInput().trim();
-        
+
+        if (name.isEmpty() || priceStr.isEmpty()) {
+            JOptionPane.showMessageDialog(adminPanel, "Nama dan Harga harus diisi!");
+            return;
+        }
+
         try {
             double price = Double.parseDouble(priceStr);
+            if (price < 0) {
+                JOptionPane.showMessageDialog(adminPanel, "Harga tidak boleh negatif!");
+                return;
+            }
             if (serviceFeeDAO.updateServiceFee(new ServiceFee(id, name, price))) {
                 JOptionPane.showMessageDialog(adminPanel, "Layanan berhasil diperbarui!");
                 adminPanel.clearFeeForm(); loadAllServiceFees();
@@ -284,6 +293,10 @@ public class AdminController {
 
         try {
             double fee = Double.parseDouble(feeStr);
+            if (fee < 0) {
+                JOptionPane.showMessageDialog(adminPanel, "Biaya jasa tidak boleh negatif!");
+                return;
+            }
             User newDoctor = new User(username, password, fullname, UserRole.DOCTOR, selectedSpecialty.getId(), false, fee);
 
             if (userDAO.addUser(newDoctor)) {
@@ -330,8 +343,14 @@ public class AdminController {
         try {
             User original = userDAO.getUserByUsername(searchKey);
             if (original == null) { JOptionPane.showMessageDialog(adminPanel, "Dokter asal tidak ditemukan!"); return; }
-            
-            User updated = new User(original.getId(), newUsername, "", newFullname, UserRole.DOCTOR, specialty.getId(), false, Double.parseDouble(feeStr));
+
+            double fee = Double.parseDouble(feeStr);
+            if (fee < 0) {
+                JOptionPane.showMessageDialog(adminPanel, "Biaya jasa tidak boleh negatif!");
+                return;
+            }
+
+            User updated = new User(original.getId(), newUsername, "", newFullname, UserRole.DOCTOR, specialty.getId(), false, fee);
             if (userDAO.updateUser(updated)) {
                 JOptionPane.showMessageDialog(adminPanel, "Data dokter diperbarui!");
                 adminPanel.clearUpdateDoctorForm(); loadAllUsers(); 

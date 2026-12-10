@@ -1,31 +1,26 @@
 package com.mycompany.aplikasiklinik.view;
 
 import com.mycompany.aplikasiklinik.model.entity.ServiceFee;
+import com.mycompany.aplikasiklinik.util.UITheme;
+import java.awt.*;
 import javax.swing.*;
+import javax.swing.border.EmptyBorder;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.TableColumnModel;
-import java.awt.*;
 
 /**
- * Class DoctorPanel
- * * Panel utama untuk Dokter.
- * Terbagi menjadi dua area utama:
- * 1. Kiri: Daftar Tunggu Pasien (Card QUEUE) dan Info Pasien (Card INFO).
- * 2. Kanan: Form Pemeriksaan (Diagnosa, Resep, Tindakan).
+ * Panel utama untuk Dokter.
  */
 public class DoctorPanel extends JPanel {
-    
-    // Layout Card untuk panel kiri (Switch antara Antrian dan Info Pasien)
-    private final CardLayout leftCardLayout = new CardLayout();
-    private final JPanel leftMainPanel = new JPanel(leftCardLayout); 
 
-    // --- Panel Kiri: Antrian (QUEUE) ---
-    private final JPanel pnlQueue = new JPanel(new BorderLayout());
+    private final CardLayout leftCardLayout = new CardLayout();
+    private final JPanel leftMainPanel = new JPanel(leftCardLayout);
+
+    private final JPanel pnlQueue = new JPanel(new BorderLayout(8, 8));
     private final JTable tableWaitingList = new JTable();
     private DefaultTableModel waitingListModel;
     private final JButton btnStartConsult = new JButton("Mulai Periksa");
 
-    // --- Panel Kiri: Info Pasien (INFO) ---
     private final JPanel pnlPatientInfo = new JPanel(new GridBagLayout());
     private final JLabel lblInfoName = new JLabel("-");
     private final JLabel lblInfoNik = new JLabel("-");
@@ -36,208 +31,243 @@ public class DoctorPanel extends JPanel {
     private final JLabel lblInfoWeight = new JLabel("-");
     private final JLabel lblInfoHeight = new JLabel("-");
     private final JLabel lblInfoBloodPressure = new JLabel("-");
-    
-    // --- Panel Kanan: Form Medis ---
+
     private final JTextArea txtSymptoms = new JTextArea(3, 20);
     private final JTextArea txtDiagnosis = new JTextArea(3, 20);
     private final JTextArea txtTreatment = new JTextArea(3, 20);
-    private final JComboBox<ServiceFee> comboTreatmentService = new JComboBox<>(); 
-    private final JTable tablePrescription = new JTable(); 
+    private final JComboBox<ServiceFee> comboTreatmentService = new JComboBox<>();
+    private final JTable tablePrescription = new JTable();
     private DefaultTableModel prescriptionModel;
-    
+
     private final JButton btnRemoveSelectedPrescription = new JButton("Hapus Item Dipilih");
     private final JButton btnSaveRecord = new JButton("Simpan Rekam Medis");
     private final JButton btnAddMedication = new JButton("Tambah Obat");
 
-    /**
-     * Konstruktor DoctorPanel.
-     * Mengatur grid layout 2 kolom dan menginisialisasi komponen kiri dan kanan.
-     */
     public DoctorPanel() {
-        setLayout(new GridLayout(1, 2));
+        setLayout(new BorderLayout());
+        setBackground(UITheme.BACKGROUND);
+        setBorder(new EmptyBorder(10, 10, 10, 10));
 
-        // 1. Setup Panel Kiri (Antrian & Info Pasien)
         setupLeftPanel();
-        
-        // 2. Setup Panel Kanan (Form Medis)
         setupRightPanel();
 
-        // Tampilan awal: Daftar Antrian
+        JSplitPane splitPane = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftMainPanel, buildRightPanel());
+        splitPane.setResizeWeight(0.42);
+        splitPane.setBorder(null);
+        splitPane.setContinuousLayout(true);
+        add(splitPane, BorderLayout.CENTER);
+        SwingUtilities.invokeLater(() -> splitPane.setDividerLocation(0.42));
+
         showQueueView();
     }
-    
-    /**
-     * Mengonfigurasi panel kiri yang menggunakan CardLayout.
-     * Card 1: Tabel Antrian.
-     * Card 2: Detail Informasi Pasien.
-     */
+
     private void setupLeftPanel() {
-        // --- Card 1: Queue Panel ---
-        pnlQueue.setBorder(BorderFactory.createTitledBorder("Daftar Tunggu Pasien"));
-        
+        pnlQueue.setBackground(UITheme.SURFACE);
+        pnlQueue.setBorder(UITheme.section("Daftar Tunggu Pasien"));
+
         waitingListModel = new DefaultTableModel(new Object[]{"No", "Nama Pasien", "Status"}, 0) {
             @Override public boolean isCellEditable(int row, int column) { return false; }
         };
         tableWaitingList.setModel(waitingListModel);
-        tableWaitingList.getTableHeader().setReorderingAllowed(false);
-        
+        UITheme.styleTable(tableWaitingList);
+        UITheme.applyStatusRenderer(tableWaitingList, 2);
+
         TableColumnModel cmWait = tableWaitingList.getColumnModel();
-        cmWait.getColumn(0).setPreferredWidth(30);  // No
-        cmWait.getColumn(0).setMaxWidth(50);
-        cmWait.getColumn(1).setPreferredWidth(150); // Nama
-        cmWait.getColumn(2).setPreferredWidth(80);  // Status
-        
-        pnlQueue.add(new JScrollPane(tableWaitingList), BorderLayout.CENTER);
-        pnlQueue.add(btnStartConsult, BorderLayout.SOUTH);
+        cmWait.getColumn(0).setPreferredWidth(40);
+        cmWait.getColumn(0).setMaxWidth(60);
+        cmWait.getColumn(1).setPreferredWidth(180);
+        cmWait.getColumn(2).setPreferredWidth(110);
 
-        // --- Card 2: Patient Info Panel ---
-        pnlPatientInfo.setBorder(BorderFactory.createTitledBorder("Informasi Pasien"));
-        setupPatientInfoLayout(); 
+        JScrollPane queueScroll = new JScrollPane(tableWaitingList);
+        UITheme.styleScrollPane(queueScroll);
+        pnlQueue.add(queueScroll, BorderLayout.CENTER);
 
+        JPanel queueAction = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        queueAction.setOpaque(false);
+        queueAction.setBorder(new EmptyBorder(8, 0, 0, 0));
+        UITheme.stylePrimaryButton(btnStartConsult);
+        queueAction.add(btnStartConsult);
+        pnlQueue.add(queueAction, BorderLayout.SOUTH);
+
+        pnlPatientInfo.setBackground(UITheme.SURFACE);
+        pnlPatientInfo.setBorder(UITheme.section("Informasi Pasien"));
+        setupPatientInfoLayout();
+
+        leftMainPanel.setOpaque(false);
         leftMainPanel.add(pnlQueue, "QUEUE");
         leftMainPanel.add(pnlPatientInfo, "INFO");
-        add(leftMainPanel);
     }
-    
-    /**
-     * Mengonfigurasi panel kanan (Form Diagnosa dan Resep).
-     */
-    private void setupRightPanel() {
-        JPanel rightPanel = new JPanel(new BorderLayout());
-        rightPanel.setBorder(BorderFactory.createTitledBorder("Form Pemeriksaan"));
-        
-        // Form Diagnosa
-        JPanel inputPanel = new JPanel(new GridLayout(4, 2, 5, 5));
-        inputPanel.setBorder(BorderFactory.createTitledBorder("Data Medis"));
-        inputPanel.add(new JLabel("Keluhan/Gejala:")); inputPanel.add(new JScrollPane(txtSymptoms));
-        inputPanel.add(new JLabel("Diagnosa:")); inputPanel.add(new JScrollPane(txtDiagnosis));
-        inputPanel.add(new JLabel("Tindakan (Ket):")); inputPanel.add(new JScrollPane(txtTreatment));
-        inputPanel.add(new JLabel("Pilih Layanan:")); inputPanel.add(comboTreatmentService);
 
-        rightPanel.add(inputPanel, BorderLayout.NORTH);
+    private JPanel buildRightPanel() {
+        JPanel rightPanel = new JPanel(new BorderLayout(8, 8));
+        rightPanel.setBackground(UITheme.BACKGROUND);
 
-        // Tabel Resep
-        JPanel prescriptionPanel = new JPanel(new BorderLayout());
-        prescriptionPanel.setBorder(BorderFactory.createTitledBorder("Resep & Tindakan"));
-        
+        JPanel inputPanel = new JPanel(new GridBagLayout());
+        inputPanel.setBackground(UITheme.SURFACE);
+        inputPanel.setBorder(UITheme.section("Data Pemeriksaan"));
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(6, 6, 6, 6);
+        gbc.anchor = GridBagConstraints.WEST;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        configureTextArea(txtSymptoms);
+        configureTextArea(txtDiagnosis);
+        configureTextArea(txtTreatment);
+        UITheme.styleComboBox(comboTreatmentService);
+
+        addFormRow(inputPanel, gbc, 0, "Keluhan/Gejala:", new JScrollPane(txtSymptoms));
+        addFormRow(inputPanel, gbc, 1, "Diagnosa:", new JScrollPane(txtDiagnosis));
+        addFormRow(inputPanel, gbc, 2, "Tindakan (Catatan):", new JScrollPane(txtTreatment));
+        addFormRow(inputPanel, gbc, 3, "Pilih Layanan:", comboTreatmentService);
+
+        JPanel prescriptionPanel = new JPanel(new BorderLayout(8, 8));
+        prescriptionPanel.setBackground(UITheme.SURFACE);
+        prescriptionPanel.setBorder(UITheme.section("Resep & Tindakan"));
+
         prescriptionModel = new DefaultTableModel(new Object[]{"Jenis", "Nama", "Qty", "Harga", "Subtotal", "Aturan Pakai"}, 0) {
             @Override public boolean isCellEditable(int row, int column) { return false; }
         };
         tablePrescription.setModel(prescriptionModel);
-        tablePrescription.getTableHeader().setReorderingAllowed(false);
-        
-        TableColumnModel cmPres = tablePrescription.getColumnModel();
-        cmPres.getColumn(0).setPreferredWidth(80);  // Jenis
-        cmPres.getColumn(1).setPreferredWidth(120); // Nama
-        cmPres.getColumn(2).setPreferredWidth(30);  // Qty
-        cmPres.getColumn(3).setPreferredWidth(70);  // Harga
-        cmPres.getColumn(4).setPreferredWidth(70);  // Subtotal
-        cmPres.getColumn(5).setPreferredWidth(100); // Aturan Pakai
-        
-        prescriptionPanel.add(new JScrollPane(tablePrescription), BorderLayout.CENTER);
+        UITheme.styleTable(tablePrescription);
+        UITheme.applyCurrencyRenderer(tablePrescription, 3);
+        UITheme.applyCurrencyRenderer(tablePrescription, 4);
 
-        JPanel prescriptionButtonPanel = new JPanel(new FlowLayout());
+        TableColumnModel cmPres = tablePrescription.getColumnModel();
+        cmPres.getColumn(0).setPreferredWidth(90);
+        cmPres.getColumn(1).setPreferredWidth(160);
+        cmPres.getColumn(2).setPreferredWidth(40);
+        cmPres.getColumn(2).setMaxWidth(60);
+        cmPres.getColumn(3).setPreferredWidth(90);
+        cmPres.getColumn(4).setPreferredWidth(90);
+        cmPres.getColumn(5).setPreferredWidth(160);
+
+        JScrollPane rxScroll = new JScrollPane(tablePrescription);
+        UITheme.styleScrollPane(rxScroll);
+        prescriptionPanel.add(rxScroll, BorderLayout.CENTER);
+
+        JPanel prescriptionButtonPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        prescriptionButtonPanel.setOpaque(false);
+        UITheme.styleDangerButton(btnRemoveSelectedPrescription);
         prescriptionButtonPanel.add(btnRemoveSelectedPrescription);
         prescriptionPanel.add(prescriptionButtonPanel, BorderLayout.SOUTH);
 
-        rightPanel.add(prescriptionPanel, BorderLayout.CENTER); 
-
-        // Tombol Aksi Utama
-        JPanel mainActionPanel = new JPanel(new FlowLayout());
+        JPanel mainActionPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        mainActionPanel.setOpaque(false);
+        UITheme.styleSecondaryButton(btnAddMedication);
+        UITheme.stylePrimaryButton(btnSaveRecord);
         mainActionPanel.add(btnAddMedication);
         mainActionPanel.add(btnSaveRecord);
-        rightPanel.add(mainActionPanel, BorderLayout.SOUTH); 
 
-        add(rightPanel);
+        JPanel south = new JPanel(new BorderLayout());
+        south.setOpaque(false);
+        south.add(prescriptionPanel, BorderLayout.CENTER);
+        south.add(mainActionPanel, BorderLayout.SOUTH);
+
+        rightPanel.add(inputPanel, BorderLayout.NORTH);
+        rightPanel.add(south, BorderLayout.CENTER);
+        return rightPanel;
     }
 
-    /**
-     * Mengatur layout GridBag untuk menampilkan detail info pasien dengan rapi.
-     */
+    private void setupRightPanel() {
+        // layout dibangun di buildRightPanel()
+    }
+
+    private void configureTextArea(JTextArea area) {
+        UITheme.styleTextArea(area);
+        area.setRows(3);
+    }
+
+    private void addFormRow(JPanel panel, GridBagConstraints gbc, int row, String label, Component field) {
+        gbc.gridx = 0;
+        gbc.gridy = row;
+        gbc.weightx = 0;
+        gbc.gridwidth = 1;
+        JLabel lbl = new JLabel(label);
+        lbl.setFont(UITheme.FONT_BODY);
+        panel.add(lbl, gbc);
+
+        gbc.gridx = 1;
+        gbc.weightx = 1;
+        panel.add(field, gbc);
+    }
+
     private void setupPatientInfoLayout() {
         txtInfoAddress.setEditable(false);
-        txtInfoAddress.setBackground(new Color(240, 240, 240)); 
+        txtInfoAddress.setBackground(UITheme.SURFACE_ALT);
+        txtInfoAddress.setLineWrap(true);
+        txtInfoAddress.setWrapStyleWord(true);
+        txtInfoAddress.setFont(UITheme.FONT_BODY);
+
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(5, 5, 5, 5); 
-        gbc.anchor = GridBagConstraints.WEST; 
+        gbc.insets = new Insets(6, 6, 6, 6);
+        gbc.anchor = GridBagConstraints.WEST;
         gbc.fill = GridBagConstraints.HORIZONTAL;
-        
-        // Baris data pasien
-        gbc.gridx = 0; gbc.gridy = 0; pnlPatientInfo.add(new JLabel("Nama:"), gbc);
-        gbc.gridx = 1; gbc.gridy = 0; lblInfoName.setFont(new Font("SansSerif", Font.BOLD, 14)); pnlPatientInfo.add(lblInfoName, gbc);
-        
-        gbc.gridx = 0; gbc.gridy = 1; pnlPatientInfo.add(new JLabel("NIK:"), gbc);
-        gbc.gridx = 1; gbc.gridy = 1; pnlPatientInfo.add(lblInfoNik, gbc);
-        
-        gbc.gridx = 0; gbc.gridy = 2; pnlPatientInfo.add(new JLabel("Gender:"), gbc);
-        gbc.gridx = 1; gbc.gridy = 2; pnlPatientInfo.add(lblInfoGender, gbc);
-        
-        gbc.gridx = 0; gbc.gridy = 3; pnlPatientInfo.add(new JLabel("Tgl Lahir:"), gbc);
-        gbc.gridx = 1; gbc.gridy = 3; pnlPatientInfo.add(lblInfoDob, gbc);
-        
-        gbc.gridx = 0; gbc.gridy = 4; pnlPatientInfo.add(new JLabel("No HP:"), gbc);
-        gbc.gridx = 1; gbc.gridy = 4; pnlPatientInfo.add(lblInfoPhone, gbc);
-        
-        gbc.gridx = 0; gbc.gridy = 5; pnlPatientInfo.add(new JLabel("Alamat:"), gbc);
-        gbc.gridx = 1; gbc.gridy = 5; pnlPatientInfo.add(new JScrollPane(txtInfoAddress), gbc);
-        
-        // Separator
-        gbc.gridx = 0; gbc.gridy = 6; gbc.gridwidth = 2; 
-        pnlPatientInfo.add(new JSeparator(), gbc); gbc.gridwidth = 1;
-        
-        // Data Vital
-        gbc.gridx = 0; gbc.gridy = 7; gbc.gridwidth = 2; 
-        JLabel lblVital = new JLabel("Tanda Vital (Saat Pendaftaran)"); 
-        lblVital.setFont(new Font("SansSerif", Font.BOLD, 12)); 
-        pnlPatientInfo.add(lblVital, gbc); gbc.gridwidth = 1;
-        
-        gbc.gridx = 0; gbc.gridy = 8; pnlPatientInfo.add(new JLabel("Berat (kg):"), gbc);
-        gbc.gridx = 1; gbc.gridy = 8; pnlPatientInfo.add(lblInfoWeight, gbc);
-        
-        gbc.gridx = 0; gbc.gridy = 9; pnlPatientInfo.add(new JLabel("Tinggi (cm):"), gbc);
-        gbc.gridx = 1; gbc.gridy = 9; pnlPatientInfo.add(lblInfoHeight, gbc);
-        
-        gbc.gridx = 0; gbc.gridy = 10; pnlPatientInfo.add(new JLabel("Tensi:"), gbc);
-        gbc.gridx = 1; gbc.gridy = 10; pnlPatientInfo.add(lblInfoBloodPressure, gbc);
-        
-        // Filler agar layout rata atas
-        gbc.gridy = 11; gbc.weighty = 1.0; 
+
+        addInfoRow(gbc, 0, "Nama:", lblInfoName, true);
+        addInfoRow(gbc, 1, "NIK:", lblInfoNik, false);
+        addInfoRow(gbc, 2, "Jenis Kelamin:", lblInfoGender, false);
+        addInfoRow(gbc, 3, "Tanggal Lahir:", lblInfoDob, false);
+        addInfoRow(gbc, 4, "No. HP:", lblInfoPhone, false);
+
+        gbc.gridx = 0; gbc.gridy = 5; gbc.weightx = 0;
+        pnlPatientInfo.add(new JLabel("Alamat:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1;
+        JScrollPane addressScroll = new JScrollPane(txtInfoAddress);
+        UITheme.styleScrollPane(addressScroll);
+        pnlPatientInfo.add(addressScroll, gbc);
+
+        gbc.gridx = 0; gbc.gridy = 6; gbc.gridwidth = 2;
+        pnlPatientInfo.add(new JSeparator(), gbc);
+        gbc.gridwidth = 1;
+
+        JLabel lblVital = new JLabel("Tanda Vital (Saat Pendaftaran)");
+        lblVital.setFont(UITheme.FONT_SUBHEADING);
+        lblVital.setForeground(UITheme.PRIMARY_DARK);
+        gbc.gridx = 0; gbc.gridy = 7; gbc.gridwidth = 2;
+        pnlPatientInfo.add(lblVital, gbc);
+        gbc.gridwidth = 1;
+
+        addInfoRow(gbc, 8, "Berat (kg):", lblInfoWeight, false);
+        addInfoRow(gbc, 9, "Tinggi (cm):", lblInfoHeight, false);
+        addInfoRow(gbc, 10, "Tekanan Darah:", lblInfoBloodPressure, false);
+
+        gbc.gridy = 11; gbc.weighty = 1.0;
         pnlPatientInfo.add(new JLabel(), gbc);
     }
 
-    // --- NAVIGASI & UPDATE UI ---
+    private void addInfoRow(GridBagConstraints gbc, int row, String label, JLabel value, boolean bold) {
+        gbc.gridx = 0; gbc.gridy = row; gbc.weightx = 0;
+        JLabel lbl = new JLabel(label);
+        lbl.setFont(UITheme.FONT_BODY);
+        pnlPatientInfo.add(lbl, gbc);
+        gbc.gridx = 1; gbc.weightx = 1;
+        value.setFont(bold ? UITheme.FONT_HEADING : UITheme.FONT_BODY);
+        value.setForeground(UITheme.TEXT);
+        pnlPatientInfo.add(value, gbc);
+    }
 
     public void showQueueView() { leftCardLayout.show(leftMainPanel, "QUEUE"); }
     public void showPatientInfoView() { leftCardLayout.show(leftMainPanel, "INFO"); }
-    
-    /**
-     * Memperbarui label informasi pasien di panel kiri.
-     * Dipanggil saat dokter mulai memeriksa pasien.
-     */
+
     public void setPatientInfo(String name, String nik, String gender, String dob, String phone, String address, String weight, String height, String bp) {
-        lblInfoName.setText(name); 
+        lblInfoName.setText(name);
         lblInfoNik.setText(nik);
-        lblInfoGender.setText(gender.equals("L") ? "Laki-laki" : "Perempuan");
-        lblInfoDob.setText(dob); 
-        lblInfoPhone.setText(phone); 
+        lblInfoGender.setText("L".equals(gender) ? "Laki-laki" : "Perempuan");
+        lblInfoDob.setText(dob);
+        lblInfoPhone.setText(phone);
         txtInfoAddress.setText(address);
-        lblInfoWeight.setText(weight); 
-        lblInfoHeight.setText(height); 
+        lblInfoWeight.setText(weight);
+        lblInfoHeight.setText(height);
         lblInfoBloodPressure.setText(bp == null ? "-" : bp);
     }
-    
-    /**
-     * Membersihkan form pemeriksaan dan reset tabel resep.
-     */
-    public void clearForm() {
-        txtSymptoms.setText(""); 
-        txtDiagnosis.setText(""); 
-        txtTreatment.setText("");
-        prescriptionModel.setRowCount(0); 
-        comboTreatmentService.setSelectedIndex(-1); 
-    }
 
-    // --- GETTERS ---
+    public void clearForm() {
+        txtSymptoms.setText("");
+        txtDiagnosis.setText("");
+        txtTreatment.setText("");
+        prescriptionModel.setRowCount(0);
+        comboTreatmentService.setSelectedIndex(-1);
+    }
 
     public JTable getTableWaitingList() { return tableWaitingList; }
     public DefaultTableModel getWaitingListModel() { return waitingListModel; }

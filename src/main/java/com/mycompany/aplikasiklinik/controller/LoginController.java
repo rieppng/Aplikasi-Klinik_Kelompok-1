@@ -2,21 +2,24 @@ package com.mycompany.aplikasiklinik.controller;
 
 import com.mycompany.aplikasiklinik.model.dao.AppointmentDAO;
 import com.mycompany.aplikasiklinik.model.dao.UserDAO;
+import com.mycompany.aplikasiklinik.model.db.DataAccessException;
 import com.mycompany.aplikasiklinik.model.entity.User;
 import com.mycompany.aplikasiklinik.model.entity.UserRole;
 import com.mycompany.aplikasiklinik.util.SessionManager;
 import com.mycompany.aplikasiklinik.view.LoginView;
 import com.mycompany.aplikasiklinik.view.MainDashboard;
+import java.util.ArrayList;
+import java.util.List;
 import javax.swing.JOptionPane;
 
 /**
  * Controller untuk menangani proses autentikasi pengguna (Login & Logout).
- * Mengatur validasi input, manajemen sesi, dan pengarahan ke dashboard berdasarkan Role.
  */
 public class LoginController {
 
     private final LoginView view;
     private final UserDAO userDAO;
+    private final List<Runnable> stopTasks = new ArrayList<>();
 
     public LoginController(LoginView view) {
         this.view = view;
@@ -26,94 +29,129 @@ public class LoginController {
 
     /**
      * Menangani logika utama login.
-     * Melakukan validasi input, pengecekan kredensial ke database, pengaturan sesi,
-     * dan inisialisasi Dashboard jika login berhasil.
      */
     private void handleLogin() {
-        String username = view.getUsernameInput();
+        String username = view.getUsernameInput().trim();
         String password = view.getPasswordInput();
 
-        // 1. Validasi Input Dasar
         if (username.isEmpty() || password.isEmpty()) {
-            JOptionPane.showMessageDialog(view, "Username dan Password tidak boleh kosong!", "Peringatan", JOptionPane.WARNING_MESSAGE);
+            JOptionPane.showMessageDialog(view, "Username dan Password tidak boleh kosong!",
+                    "Peringatan", JOptionPane.WARNING_MESSAGE);
             return;
         }
 
-        // 2. Cek Kredensial ke Database
-        User user = userDAO.login(username, password);
+        try {
+            User user = userDAO.login(username, password);
 
-        if (user != null) {
-            // Set User ke Session Manager (Singleton)
+            if (user == null) {
+                JOptionPane.showMessageDialog(view, "Username atau Password salah!",
+                        "Login Gagal", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+
             SessionManager.getInstance().setCurrentUser(user);
 
-            // 3. Penanganan Khusus untuk Dokter (Status Aktif)
             if (user.getRole() == UserRole.DOCTOR) {
                 boolean statusUpdated = userDAO.updateUserActiveStatus(user.getId(), true);
                 if (!statusUpdated) {
-                    JOptionPane.showMessageDialog(view, "Gagal memperbarui status login.", "Error", JOptionPane.ERROR_MESSAGE);
+                    SessionManager.getInstance().logout();
+                    JOptionPane.showMessageDialog(view, "Gagal memperbarui status login dokter.",
+                            "Error", JOptionPane.ERROR_MESSAGE);
                     return;
                 }
-
-                // Reset status pasien jika sebelumnya aplikasi crash saat konsultasi
-                AppointmentDAO appDAO = new AppointmentDAO();
-                appDAO.resetDoctorConsultationStatus(user.getId());
+                new AppointmentDAO().resetDoctorConsultationStatus(user.getId());
             }
 
-            // 4. Buka Dashboard Utama
-            view.dispose();
             MainDashboard dashboard = new MainDashboard();
-            setupDashboardLogout(dashboard); // Konfigurasi tombol logout
-            initializeSubControllers(dashboard, user); // Inisialisasi controller panel lain
-
+            setupDashboardLogout(dashboard);
+            initializeSubControllers(dashboard, user);
+            view.dispose();
             dashboard.setVisible(true);
             dashboard.showPanel(user.getRole().name());
-        } else {
-            JOptionPane.showMessageDialog(view, "Username atau Password salah!", "Login Gagal", JOptionPane.ERROR_MESSAGE);
+
+        } catch (DataAccessException ex) {
+            SessionManager.getInstance().logout();
+            JOptionPane.showMessageDialog(view,
+                    "Gagal mengakses database:\n" + ex.getMessage(),
+                    "Error Database", JOptionPane.ERROR_MESSAGE);
+        } catch (RuntimeException ex) {
+            SessionManager.getInstance().logout();
+            JOptionPane.showMessageDialog(view,
+                    "Terjadi kesalahan saat login:\n" + ex.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
 
     /**
      * Mengatur logika tombol Logout pada dashboard.
-     * Menghapus sesi, menonaktifkan status dokter, dan kembali ke layar login.
-     * * @param dashboard Instance dari MainDashboard yang sedang aktif.
      */
     private void setupDashboardLogout(MainDashboard dashboard) {
         dashboard.getBtnLogout().addActionListener(e -> {
+            stopAllAutoRefresh();
+
             User currentUser = SessionManager.getInstance().getCurrentUser();
+            try {
+                if (currentUser != null && currentUser.getRole() == UserRole.DOCTOR) {
+                    userDAO.updateUserActiveStatus(currentUser.getId(), false);
+                    new AppointmentDAO().resetDoctorConsultationStatus(currentUser.getId());
+                }
+            } catch (DataAccessException ex) {
+                JOptionPane.showMessageDialog(dashboard,
+                        "Gagal memperbarui status logout: " + ex.getMessage(),
+                        "Peringatan", JOptionPane.WARNING_MESSAGE);
+            } finally {
+                SessionManager.getInstance().logout();
+                dashboard.dispose();
 
-            if (currentUser != null && currentUser.getRole() == UserRole.DOCTOR) {
-                // Set status dokter menjadi tidak aktif
-                userDAO.updateUserActiveStatus(currentUser.getId(), false);
-
-                // Reset status pasien jika logout dilakukan saat sedang memeriksa
-                AppointmentDAO appointmentDAO = new AppointmentDAO();
-                appointmentDAO.resetDoctorConsultationStatus(currentUser.getId());
+                LoginView newLoginView = new LoginView();
+                new LoginController(newLoginView);
+                newLoginView.setVisible(true);
             }
-
-            // Hapus sesi dan tutup dashboard
-            SessionManager.getInstance().setCurrentUser(null);
-            dashboard.dispose();
-
-            // Buka kembali layar Login
-            LoginView newLoginView = new LoginView();
-            new LoginController(newLoginView);
-            newLoginView.setVisible(true);
         });
     }
 
     /**
-     * Menginisialisasi semua controller untuk panel-panel yang ada di dashboard.
-     * * @param dashboard Instance MainDashboard.
-     * @param user User yang sedang login (untuk keperluan passing data ke controller lain).
+     * Menginisialisasi controller sesuai role pengguna (otorisasi di level aplikasi).
      */
     private void initializeSubControllers(MainDashboard dashboard, User user) {
-        new AdminController(dashboard, dashboard.getAdminPanel(), userDAO);
-        new ReceptionistController(dashboard.getReceptionistPanel());
-        new InventoryController(dashboard.getInventoryPanel());
-        new CashierController(dashboard.getCashierPanel());
-
-        if (user.getRole() == UserRole.DOCTOR) {
-            new DoctorController(dashboard.getDoctorPanel(), userDAO, user.getId());
+        UserRole role = user.getRole();
+        if (role == null) {
+            throw new DataAccessException("Role pengguna tidak dikenali.");
         }
+
+        switch (role) {
+            case SUPERADMIN:
+                new AdminController(dashboard, dashboard.getAdminPanel(), userDAO);
+                break;
+            case RECEPTIONIST:
+                ReceptionistController receptionist = new ReceptionistController(dashboard.getReceptionistPanel());
+                stopTasks.add(receptionist::stopAutoRefresh);
+                break;
+            case DOCTOR:
+                DoctorController doctor = new DoctorController(dashboard.getDoctorPanel(), userDAO, user.getId());
+                stopTasks.add(doctor::stopAutoRefresh);
+                break;
+            case PHARMACIST:
+                InventoryController inventory = new InventoryController(dashboard.getInventoryPanel());
+                stopTasks.add(inventory::stopAutoRefresh);
+                break;
+            case CASHIER:
+                CashierController cashier = new CashierController(dashboard.getCashierPanel());
+                stopTasks.add(cashier::stopAutoRefresh);
+                break;
+            default:
+                throw new DataAccessException("Role pengguna tidak dikenali: " + role);
+        }
+    }
+
+    private void stopAllAutoRefresh() {
+        for (Runnable task : stopTasks) {
+            try {
+                task.run();
+            } catch (RuntimeException ignored) {
+                // Penghentian timer tidak boleh menghalangi logout.
+            }
+        }
+        stopTasks.clear();
     }
 }
